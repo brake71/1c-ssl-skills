@@ -1,5 +1,5 @@
 """Regression for a project BSP reference resolved from another system skill."""
-import json
+import os
 import re
 import shlex
 import subprocess
@@ -15,11 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ReferenceRecoveryTests(unittest.TestCase):
     def test_router_prioritizes_explicit_api_review_without_widening_platform_scope(self):
-        text = (ROOT / "skills/bsp/SKILL.md").read_text(encoding="ascii")
-        description = json.loads(next(line.removeprefix("description: ")
-                                      for line in text.splitlines() if line.startswith("description: ")))
-        self.assertIn("Explicit BSP API review, including method existence", description)
-        self.assertIn("overrides that exclusion", description)
+        text = (ROOT / "skills/bsp/SKILL.md").read_text(encoding="utf-8")
+        description = next(line.removeprefix("description: ").strip().strip("'\"")
+                           for line in text.splitlines() if line.startswith("description: "))
+        self.assertIn("БСП 3.1.11", description)
+        self.assertIn("проверка методов и сигнатур", description)
+        self.assertIn("не используй для задач только на платформе", description)
         scope = " ".join(text.split("Scope precedence:", 1)[1].split("1. Check", 1)[0].split())
         self.assertIn("requires the selected reference even when the recommendation uses platform APIs", scope)
         self.assertIn("Apply the version boundary below first", scope)
@@ -29,19 +30,12 @@ class ReferenceRecoveryTests(unittest.TestCase):
             self.assertNotIn(corpus_id, text)
 
     def test_discovery_pointer_routes_before_opening_not_from_platform_form_words(self):
-        text = (ROOT / "skills/bsp/SKILL.md").read_text(encoding="ascii")
-        description = json.loads(next(line.removeprefix("description: ")
-                                      for line in text.splitlines() if line.startswith("description: ")))
-        scope = description.split("Scope before opening:", 1)[1].split("In standard subsystems,", 1)[0]
-        self.assertIn("Read base-common.md for an error message next to a form field and Отказ", scope)
-        self.assertIn("existing form element property (caption, visibility) is a platform task", scope)
-        self.assertIn("migration/update handler", description)
-        self.assertIn("even without a BSP name or version", description)
-        self.assertIn("answer without opening this skill", scope)
-        self.assertLess(len(description), 780)
-        # Discovery guidance names scenarios, not answers or corpus fixtures.
-        self.assertNotIn("ЗаписатьДанные", description)
-        self.assertNotIn("Заголовок", description)
+        text = (ROOT / "skills/bsp/SKILL.md").read_text(encoding="utf-8")
+        description = next(line.removeprefix("description: ").strip().strip("'\"")
+                           for line in text.splitlines() if line.startswith("description: "))
+        self.assertLess(len(description), 300)
+        self.assertIn("включая обновления и обмены", description)
+        self.assertIn("не используй для задач только на платформе", description)
 
     def test_failed_system_path_and_listing_do_not_prove_reference_read(self):
         events = [{"type": "item.completed", "item": {
@@ -64,7 +58,7 @@ class ReferenceRecoveryTests(unittest.TestCase):
         self.assertFalse(runner.majority([False]))
 
     def fallback_command(self, skill, reference):
-        router = (ROOT / "skills/bsp/SKILL.md").read_text(encoding="ascii")
+        router = (ROOT / "skills/bsp/SKILL.md").read_text(encoding="utf-8")
         section = router.split("## Reference fallback", 1)[1].split("## Task routing", 1)[0]
         command = re.search(r"```bash\n([^\n]+)\n```", section).group(1)
         arguments = shlex.split(command)
@@ -88,16 +82,19 @@ class ReferenceRecoveryTests(unittest.TestCase):
             wrong = system.parent / "bsp/references"
             wrong.mkdir(parents=True)
             (wrong / name).write_text("WRONG ROOT", encoding="ascii")
-            result = subprocess.run(self.fallback_command(skill, name), cwd=system,
-                                    capture_output=True, text=True, encoding="utf-8")
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.strip(), content.strip())
-            self.assertEqual(runner.python_reader_targets(self.fallback_command(skill, name)),
+            command = self.fallback_command(skill, name)
+            result = subprocess.run(command, cwd=system, capture_output=True,
+                                    env={**os.environ, "PYTHONUTF8": "1"})
+            result_stdout = result.stdout.decode("utf-8")
+            self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", errors="replace"))
+            self.assertEqual(result_stdout.strip().replace("\r\n", "\n"), content.strip())
+            self.assertEqual(runner.python_reader_targets(command),
                              [(installed / "references" / name).as_posix()])
             missing = subprocess.run(self.fallback_command(skill, "missing.md"), cwd=system,
-                                     capture_output=True, text=True, encoding="utf-8")
+                                     capture_output=True,
+                                     env={**os.environ, "PYTHONUTF8": "1"})
             self.assertNotEqual(missing.returncode, 0)
-            self.assertIn("FileNotFoundError", missing.stderr)
+            self.assertIn(b"FileNotFoundError", missing.stderr)
 
 
 if __name__ == "__main__":
