@@ -1,3 +1,6 @@
 [submodule "vendor/agents-best-practices"]
 	path = vendor/agents-best-practices
 	url = https://github.com/DenisSergeevitch/agents-best-practices.git
+[submodule "vendor/ponytail"]
+	path = vendor/ponytail
+	url = https://github.com/DietrichGebert/ponytail.git
