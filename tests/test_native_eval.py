@@ -167,6 +167,33 @@ class NativeTransportTests(unittest.TestCase):
         for artifact in self.root.glob("fixture.*"):
             self.assertNotIn("ACCESS_PRIVATE_SECRET", artifact.read_text(encoding="utf-8"))
 
+    def test_native_quota_stop_accepts_provider_error_not_tool_or_model_text(self):
+        snapshot = self.snapshot()
+        snapshot["thread_profile"]["model"] = runner.DEFAULT_MODEL
+        message = "You’ve hit your usage limit. Try again later."
+        terminal_error = {"method": "error", "params": {
+            "threadId": "thread-1", "turnId": "turn-1", "willRetry": False,
+            "error": {"message": message, "codexErrorInfo": "usageLimitExceeded"},
+        }}
+        answer = {"id": "answer", "type": "agentMessage", "text": message}
+        case = runner.EvalCase("quota", "Task", None, False, False, (), (), ())
+        for notification in (terminal_error, None):
+            with self.subTest(provider_error=notification is not None):
+                done = completed_turn([answer])
+                done["params"]["turn"].update(status="failed", error={"message": "Native turn failed"})
+                client = FakeClient([notification, done] if notification else [done])
+                with patch.object(native.probe, "NativeClient", return_value=client), \
+                        patch.object(native.probe, "initialize_native", return_value={}), \
+                        patch.object(native.probe, "capture_snapshot", return_value=(
+                            snapshot, {"thread": {"id": "thread-1"}},
+                        )):
+                    run = native.run_native("unused", case, self.root, self.root, "red", 1,
+                                            runner.DEFAULT_MODEL, "medium", 1, "bsp", self.root,
+                                            "source", native.auth_identity(self.auth))
+                self.assertEqual(run["response"], message)
+                self.assertEqual(runner.infrastructure_reason(run),
+                                 "hard_usage_limit" if notification else "process_error")
+
     def test_native_rejects_model_mismatch_before_turn(self):
         snapshot = self.snapshot()
         snapshot["thread_profile"]["model"] = "gpt-6-sol"
@@ -328,6 +355,78 @@ class NativeTransportTests(unittest.TestCase):
         self.assertNotIn("gate", updated)
         self.assertNotIn("isolation_gate", updated)
         self.assertFalse((workdir / ".agents" / "skills" / "bsp").exists())
+
+    def test_hard_quota_stops_red_before_green_and_resume_reuses_quality_results(self):
+        workdir = self.root / "quota-consumer"
+        workdir.mkdir()
+        subprocess.run(["git", "init", "-q", str(workdir)], check=True)
+        target = workdir / ".agents/skills/bsp"
+        output = self.root / "quota-run.json"
+        args = ["runner", "--transport", "native", "--dir", str(workdir),
+                "--case", "message-bound-to-field", "--bsl-src", "", "--auth-file",
+                str(self.root / "auth.json"), "--runs", "3", "--jobs", "1", "--output", str(output)]
+        attempts = []
+
+        @contextmanager
+        def home(_auth):
+            yield self.root
+
+        def run(_cdx, _case, _workdir, _artifacts, phase, number, *_rest):
+            self.assertEqual(target.exists(), phase == "green")
+            attempts.append((phase, number))
+            result = {"skill_activated": False, "expected_reference_read": False, "usage": {}}
+            if (phase, number) in {("red", 2), ("green", 2)} and attempts.count((phase, number)) == 1:
+                return {**result, "response": "", "returncode": 1,
+                        "stderr_tail": "You’ve hit your usage limit"}
+            return {**result, "response": "A quality-failed attempt", "returncode": 0}
+
+        snapshot = self.snapshot()
+        snapshot.update(auth_identity_sha256=native.auth_identity(self.auth), native_account_sha256="account")
+        with patch.object(runner, "resolve_cdx", return_value="unused"), \
+                patch.object(runner, "find_conflicting_skills", return_value=[]), \
+                patch.object(native, "authenticated_home", side_effect=home), \
+                patch.object(native, "run_native", side_effect=run), \
+                patch.object(native, "restored_snapshot", return_value=snapshot) as snapshots, \
+                patch("sys.stdout", new=io.StringIO()):
+            expected_batches = [
+                [("red", 1), ("red", 2)],
+                [("red", 2), ("red", 3), ("green", 1), ("green", 2)],
+                [("green", 2), ("green", 3)],
+            ]
+            for index, batch in enumerate(expected_batches):
+                start = len(attempts)
+                with patch.object(sys, "argv", args + (["--resume"] if index else [])):
+                    with self.assertRaises(SystemExit) as caught:
+                        runner.main()
+                self.assertEqual(caught.exception.code, 1)
+                self.assertEqual(attempts[start:], batch)
+                self.assertFalse(target.exists())
+                result = json.loads(output.read_text(encoding="utf-8"))
+                self.assertTrue(result["ordinary_fixture_gate"]["passed"])
+                red = result["phases"]["red"]["run_matrix"]["message-bound-to-field"]
+                if index == 0:
+                    self.assertFalse(result["complete"])
+                    self.assertNotIn("green", result["phases"])
+                    self.assertEqual(result["hard_usage_limit_stop"]["phase"], "red")
+                    self.assertEqual(red[1]["infrastructure_reason"], "hard_usage_limit")
+                    self.assertIsNone(red[2])
+                    self.assertIn("5 run(s) incomplete or infrastructure-failed; use --resume",
+                                  result["gate"]["reasons"])
+                    saved_red = red[0]
+                else:
+                    self.assertEqual(red[0], saved_red)
+                    green = result["phases"]["green"]["run_matrix"]["message-bound-to-field"]
+                    if index == 1:
+                        self.assertFalse(result["complete"])
+                        self.assertEqual(result["hard_usage_limit_stop"]["phase"], "green")
+                        self.assertEqual(green[1]["infrastructure_reason"], "hard_usage_limit")
+                        self.assertIsNone(green[2])
+                        saved_green = green[0]
+                    else:
+                        self.assertEqual(green[0], saved_green)
+                        self.assertTrue(result["complete"])
+                        self.assertNotIn("hard_usage_limit_stop", result)
+            self.assertEqual(snapshots.call_count, 6)
 
     def test_report_gate_rejects_missing_turn_and_inventory(self):
         report = {"skill_sha256": "skill", "phases": {"red": {"run_matrix": {

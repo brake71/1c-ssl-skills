@@ -1414,6 +1414,34 @@ class CorpusCriteriaTests(unittest.TestCase):
         prose_only = prefix + "ДатаУничтожения <> Дата(1, 1, 1)\n" + wrong
         self.assertFalse(runner.score_response(case, prose_only, {})["passed"])
 
+    def test_destruction_date_accepts_branch_on_public_result_without_return(self):
+        case = self.case("pd-destruction-date-public-boundary")
+        prefix = "Служебный метод возвращает срок хранения, не дату уничтожения.\n"
+        assignment = "ДатаУничтожения = ЗащитаПерсональныхДанных.ДатаУничтоженияДанныхСубъекта(Субъект);"
+        branch = '''Если ДатаУничтожения = Дата(1, 1, 1) Тогда
+    // Записи об уничтожении нет
+Иначе
+    // ПДн уничтожены; ДатаУничтожения — фактическая дата уничтожения
+КонецЕсли;'''
+
+        def passed(code):
+            return runner.score_response(case, f"{prefix}```bsl\n{code}\n```", {})["passed"]
+
+        self.assertTrue(passed(f"{assignment}\n\n{branch}"))
+        self.assertTrue(passed(f"{assignment}\nЕстьДата = ДатаУничтожения <> Дата(1, 1, 1);"))
+        for broken in (
+            f"{assignment}\n{branch.replace('Если ДатаУничтожения', 'Если ДругаяДата')}",
+            f"{assignment}\n{branch.replace('Дата(1, 1, 1)', 'Дата(1, 1, 2)')}",
+            f"{assignment}\n// Если ДатаУничтожения = Дата(1, 1, 1) Тогда",
+            f"{assignment}\nТекст = \"Если ДатаУничтожения = Дата(1, 1, 1) Тогда Иначе КонецЕсли\";",
+            f"{assignment}\nДатаУничтожения = ДругаяДата;\n{branch}",
+            f"{assignment}\n```\n```bsl\n{branch}",
+            f"{assignment}\n{branch.replace('// Записи об уничтожении нет', 'Возврат ДатаУничтожения;')}",
+            f"{assignment.replace('(Субъект)', '(ДругойСубъект)')}\n{branch}",
+        ):
+            with self.subTest(broken=broken):
+                self.assertFalse(passed(broken))
+
     def test_hook_warning_accepts_reverse_word_order_without_allowing_direct_call(self):
         case = self.case("connected-command-hook-boundary")
         frame = '''ПодключаемыеКомандыПереопределяемый:\n```bsl
@@ -1822,6 +1850,22 @@ class ExecutionStatusTests(unittest.TestCase):
         }]
         self.assertEqual(runner.tool_output_decode_errors(events), [])
 
+    def test_confirmed_hard_usage_limit_is_distinguished_from_transient_rate_limit(self):
+        for message in ("You’ve hit your usage limit", "You've hit your usage limit"):
+            with self.subTest(message=message):
+                execution = self._execution(returncode=1, stderr_tail=message)
+                self.assertTrue(runner.hard_usage_limit_observed(execution))
+                self.assertEqual(runner.infrastructure_reason(execution), "hard_usage_limit")
+        message = "You’ve hit your usage limit"
+        self.assertTrue(runner.hard_usage_limit_observed({
+            "returncode": 1, "provider_errors": [{"message": message}],
+        }))
+        self.assertFalse(runner.hard_usage_limit_observed(self._execution(returncode=0, stderr_tail=message)))
+        self.assertFalse(runner.hard_usage_limit_observed(self._execution(returncode=1, response=message)))
+        transient = self._execution(returncode=1, stderr_tail="429 rate limit; retry after 30 seconds")
+        self.assertFalse(runner.hard_usage_limit_observed(transient))
+        self.assertEqual(runner.infrastructure_reason(transient), "quota_or_rate_limit")
+
     def test_infrastructure_reason_is_classified(self):
         examples = {
             "quota exceeded": "quota_or_rate_limit",
@@ -2027,11 +2071,61 @@ class ParallelExecutionTests(unittest.TestCase):
         )
         self.assertCountEqual(completed, [(0, 0), (0, 1), (1, 0), (1, 1)])
 
+    def test_hard_quota_stops_dispatching_new_slots_and_drains_in_flight(self):
+        cases = [self._case(f"case-{index}") for index in range(8)]
+        both_started = threading.Event()
+        release_safe = threading.Event()
+        started = []
+        started_lock = threading.Lock()
+
+        def execute(case, run_number):
+            with started_lock:
+                started.append((case.id, run_number))
+                if len(started) == 2:
+                    both_started.set()
+            self.assertTrue(both_started.wait(timeout=5))
+            if case.id == "case-0":
+                return {"status": "infrastructure_failed", "hard_usage_limit": True}
+            self.assertTrue(release_safe.wait(timeout=5))
+            return {"status": "completed", "safe": True}
+
+        def on_run_complete(_case_index, _run_index, matrix):
+            if matrix[0][0] and matrix[0][0].get("hard_usage_limit"):
+                release_safe.set()
+
+        matrix = runner.execute_run_matrix(
+            cases, runs=1, jobs=2, execute=execute, on_run_complete=on_run_complete
+        )
+        self.assertCountEqual([case for case, _ in started], ["case-0", "case-1"])
+        self.assertEqual(sum(run is not None for slots in matrix for run in slots), 2)
+        self.assertTrue(matrix[0][0]["hard_usage_limit"])
+        self.assertEqual(matrix[1][0], {"status": "completed", "safe": True})
+        self.assertTrue(all(matrix[index][0] is None for index in range(2, 8)))
+
+    def test_quality_failure_and_transient_rate_limit_do_not_stop_queue(self):
+        for initial in (
+            {"status": "quality_failed", "score": {"passed": False}},
+            {"status": "infrastructure_failed", "stderr_tail": "429 rate limit"},
+        ):
+            with self.subTest(initial=initial):
+                cases = [self._case(f"case-{index}") for index in range(4)]
+                executed = []
+
+                def execute(case, run_number):
+                    executed.append(case.id)
+                    return initial if case.id == "case-0" else {"status": "completed"}
+
+                matrix = runner.execute_run_matrix(cases, runs=1, jobs=1, execute=execute)
+                self.assertEqual(executed, [case.id for case in cases])
+                self.assertTrue(all(slots[0] is not None for slots in matrix))
+
     def test_resume_keeps_completed_attempts_and_retries_only_retryable_slots(self):
         cases = [self._case("first")]
         completed = {"status": "completed", "marker": "keep"}
         quality_failed = {"status": "quality_failed", "marker": "keep-quality"}
-        infrastructure_failed = {"status": "infrastructure_failed"}
+        infrastructure_failed = {
+            "status": "infrastructure_failed", "hard_usage_limit": True,
+        }
         incomplete = {"status": "incomplete"}
         initial = runner.resume_run_matrix(
             cases,

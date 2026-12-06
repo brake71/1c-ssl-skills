@@ -11,8 +11,8 @@ class SkillBootstrapTests(unittest.TestCase):
         router = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         description = router.split("description: ", 1)[1].splitlines()[0].strip().strip("'\"")
         self.assertIn("БСП 3.1.11", description)
-        self.assertIn("проверка методов и сигнатур", description)
-        self.assertIn("задач только на платформе", description)
+        self.assertRegex(description.casefold(), r"проверк[аи] методов и сигнатур")
+        self.assertNotIn(r"\u", description)
 
     def test_router_chooses_the_smallest_complete_integration(self):
         router = (SKILL / "SKILL.md").read_text(encoding="utf-8")

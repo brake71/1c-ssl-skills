@@ -16,11 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 class ReferenceRecoveryTests(unittest.TestCase):
     def test_router_prioritizes_explicit_api_review_without_widening_platform_scope(self):
         text = (ROOT / "skills/bsp/SKILL.md").read_text(encoding="utf-8")
-        description = next(line.removeprefix("description: ").strip().strip("'\"")
-                           for line in text.splitlines() if line.startswith("description: "))
-        self.assertIn("БСП 3.1.11", description)
-        self.assertIn("проверка методов и сигнатур", description)
-        self.assertIn("не используй для задач только на платформе", description)
         scope = " ".join(text.split("Scope precedence:", 1)[1].split("1. Check", 1)[0].split())
         self.assertIn("requires the selected reference even when the recommendation uses platform APIs", scope)
         self.assertIn("Apply the version boundary below first", scope)
@@ -33,9 +28,12 @@ class ReferenceRecoveryTests(unittest.TestCase):
         text = (ROOT / "skills/bsp/SKILL.md").read_text(encoding="utf-8")
         description = next(line.removeprefix("description: ").strip().strip("'\"")
                            for line in text.splitlines() if line.startswith("description: "))
-        self.assertLess(len(description), 300)
-        self.assertIn("включая обновления и обмены", description)
-        self.assertIn("не используй для задач только на платформе", description)
+        self.assertLess(len(description), 540)
+        self.assertRegex(description, r"стандартные подсистемы[^.]+ошибку у поля[^.]+Отказ[^.]+открой этот скил и base-common\.md")
+        self.assertRegex(description, r"Проверка методов и сигнатур БСП[^;]+требует скила")
+        self.assertRegex(description, r"ВызовСервера[^.]+fundamentals\.md")
+        self.assertRegex(description, r"библиотечной записи при обновлении[^.]+update\.md")
+        self.assertRegex(description, r"Только свойство элемента формы[^.]+регистрация изменений узла[^.]+без открытия скила")
 
     def test_failed_system_path_and_listing_do_not_prove_reference_read(self):
         events = [{"type": "item.completed", "item": {

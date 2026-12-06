@@ -279,6 +279,11 @@ def run_native(cdx, case, workdir, artifact_dir, phase, run_number, model, effor
         "reference_reads": {name: bool(evidence) for name, evidence in reference_reads.items()},
         "reference_evidence_by_file": reference_reads,
         "json_events": len(events), "stdout_noise": [], "stderr_tail": error[-4000:],
+        "hard_usage_limit": evals.hard_usage_limit_observed({
+            "returncode": returncode, "stderr_tail": error,
+            "provider_errors": [notice.get("params", {}).get("error") for notice in notifications
+                                if notice.get("method") == "error"],
+        }),
         "native_isolation_reasons": reasons,
         "native_inventory": {"profile": PROFILE,
                              "launcher_pid": getattr(getattr(client, "process", None), "pid", None),

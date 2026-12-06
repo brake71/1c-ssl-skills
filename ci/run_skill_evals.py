@@ -24,7 +24,7 @@ import stat
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -1730,11 +1730,30 @@ def run_cdx(
         "json_events": len(events),
         "stdout_noise": noise,
         "stderr_tail": stderr[-4000:],
+        "hard_usage_limit": hard_usage_limit_observed({
+            "returncode": returncode, "stderr_tail": stderr, "stdout_noise": noise,
+            "provider_errors": [event.get("error") or event.get("message") for event in events
+                                if event.get("type") in {"error", "turn.failed"}],
+        }),
     }
+
+
+HARD_USAGE_LIMIT_RE = re.compile(r"you[’'‘]ve\s+hit\s+your\s+usage\s+limit", re.I)
+
+
+def hard_usage_limit_observed(execution: dict) -> bool:
+    """Recognize the confirmed hard usage-limit response, not transient 429s."""
+    if not execution.get("returncode"):
+        return False
+    sources = [execution.get("stderr_tail", ""), *execution.get("stdout_noise", []),
+               *execution.get("provider_errors", [])]
+    return any(HARD_USAGE_LIMIT_RE.search(str(source)) for source in sources)
 
 
 def infrastructure_reason(execution: dict) -> str | None:
     """Return a stable category for failures outside skill-content quality."""
+    if execution.get("hard_usage_limit") or hard_usage_limit_observed(execution):
+        return "hard_usage_limit"
     if execution.get("timed_out"):
         return "timeout"
     if execution.get("native_isolation_reasons"):
@@ -1798,30 +1817,48 @@ def execute_run_matrix(
     execute: Callable[[EvalCase, int], dict],
     on_run_complete: Callable[[int, int, list[list[dict | None]]], None] | None = None,
     initial_matrix: list[list[dict | None]] | None = None,
-) -> list[list[dict]]:
-    """Execute missing case runs concurrently and preserve corpus order."""
+) -> list[list[dict | None]]:
+    """Execute missing runs; leave undispatched slots empty after hard quota stop."""
     matrix = initial_matrix or [[None] * runs for _ in cases]
     if len(matrix) != len(cases) or any(len(case_runs) != runs for case_runs in matrix):
         raise EvalError("Initial run matrix does not match selected cases and --runs")
-    pending = [
+    pending = iter(
         (case_index, case, run_number)
         for case_index, case in enumerate(cases)
         for run_number in range(1, runs + 1)
         if matrix[case_index][run_number - 1] is None
-    ]
-    if pending:
-        max_workers = min(jobs, len(pending))
-        with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            futures = {
-                pool.submit(execute, case, run_number): (case_index, run_number - 1)
-                for case_index, case, run_number in pending
-            }
-            for future in as_completed(futures):
-                case_index, run_index = futures[future]
-                matrix[case_index][run_index] = future.result()
+    )
+    stopped_for_quota = False
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = {}
+
+        def submit_next() -> bool:
+            try:
+                case_index, case, run_number = next(pending)
+            except StopIteration:
+                return False
+            futures[pool.submit(execute, case, run_number)] = (case_index, run_number - 1)
+            return True
+
+        for _ in range(jobs):
+            if not submit_next():
+                break
+        while futures:
+            done, _ = wait(futures, return_when=FIRST_COMPLETED)
+            batch_quota = False
+            for future in done:
+                case_index, run_index = futures.pop(future)
+                result = future.result()
+                matrix[case_index][run_index] = result
+                batch_quota |= bool(result.get("hard_usage_limit") or hard_usage_limit_observed(result))
                 if on_run_complete:
                     on_run_complete(case_index, run_index, matrix)
-    return [[run for run in case_runs if run is not None] for case_runs in matrix]
+            stopped_for_quota |= batch_quota
+            if not stopped_for_quota:
+                for _ in range(len(done)):
+                    if not submit_next():
+                        break
+    return matrix
 
 
 def phase_case_records(
@@ -2201,6 +2238,7 @@ def main() -> None:
                 raise EvalError("Cannot resume: ordinary consumer fixture differs or baseline is missing")
             artifact_dir.mkdir(parents=True, exist_ok=True)
             report["complete"] = False
+            report.pop("hard_usage_limit_stop", None)
             report["resumed_at"] = datetime.now(timezone.utc).isoformat()
             report["jobs"] = args.jobs
         else:
@@ -2287,6 +2325,9 @@ def main() -> None:
                                 phase == "green" and bool(case.required_references)
                             ),
                         )
+                        execution["hard_usage_limit"] = bool(
+                            execution.get("hard_usage_limit") or hard_usage_limit_observed(execution)
+                        )
                         execution["infrastructure_reason"] = infrastructure_reason(execution)
                         execution["status"] = execution_status(execution)
                         return execution
@@ -2324,6 +2365,19 @@ def main() -> None:
                 atomic_write_json(report_path, report)
                 if not check_fixture(f"after_{phase}_cleanup"):
                     raise EvalError(f"Ordinary consumer fixture changed after {phase.upper()} cleanup")
+                phase_quota_stop = any(
+                    run and run.get("hard_usage_limit")
+                    for runs_by_case in report["phases"][phase]["run_matrix"].values()
+                    for run in runs_by_case
+                )
+                if phase_quota_stop:
+                    report["hard_usage_limit_stop"] = {
+                        "phase": phase,
+                        "message": "Confirmed usage limit; no new model slots or later phase were started. "
+                                   "Use --resume after the usage limit resets.",
+                    }
+                    atomic_write_json(report_path, report)
+                    break
             if native:
                 report["native_restored_red"] = native.restored_snapshot(
                     cdx, workdir, native_home, args.model, args.reasoning_effort,
@@ -2350,17 +2404,20 @@ def main() -> None:
             gate_reasons.extend(green_gate_reasons(
                 green, args.min_pass_rate, args.min_activation_rate
             ))
-        retryable_runs = [
-            run
+        retryable_runs = sum(
+            run is None
             for phase in phases
-            for runs_by_case in report["phases"][phase]["run_matrix"].values()
-            for run in runs_by_case
-            if run is None or run.get("status") in {"infrastructure_failed", "incomplete"}
-        ]
+            for slots in resume_run_matrix(
+                cases, args.runs, report["phases"].get(phase, {}).get("run_matrix")
+            )
+            for run in slots
+        )
         if retryable_runs:
             gate_reasons.append(
-                f"{len(retryable_runs)} run(s) incomplete or infrastructure-failed; use --resume"
+                f"{retryable_runs} run(s) incomplete or infrastructure-failed; use --resume"
             )
+        if report.get("hard_usage_limit_stop"):
+            gate_reasons.append(report["hard_usage_limit_stop"]["message"])
         report["gate"] = {"passed": not gate_reasons, "reasons": gate_reasons}
         report["complete"] = not retryable_runs
         atomic_write_json(report_path, report)
