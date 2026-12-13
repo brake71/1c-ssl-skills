@@ -7,6 +7,9 @@
     "backup.md": [
       "backup-public-boundary"
     ],
+    "barcode.md": [
+      "barcode-code128-print-image"
+    ],
     "base-common.md": [
       "message-bound-to-field"
     ],
@@ -37,11 +40,17 @@
     "external-components.md": [
       "external-component-server-public-boundary"
     ],
+    "file-import.md": [
+      "excel-import-document-lines"
+    ],
     "files-and-versions.md": [
       "save-attached-file-public-boundary"
     ],
     "forms-validation.md": [
       "lock-form-fields"
+    ],
+    "full-text-search.md": [
+      "full-text-search-setup"
     ],
     "fundamentals.md": [
       "fundamentals-module-and-api-boundaries"
@@ -61,7 +70,8 @@
       "prefix-hook-not-call"
     ],
     "print-reports.md": [
-      "print-object-registration"
+      "print-object-registration",
+      "scheduled-report-mailing-setup"
     ],
     "protection-pd.md": [
       "pd-destruction-date-public-boundary"

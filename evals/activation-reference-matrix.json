@@ -3,6 +3,7 @@
   "references": {
     "admin-tools.md": [],
     "backup.md": [],
+    "barcode.md": [],
     "base-common.md": ["neutral-message-near-field", "neutral-rls-field-message"],
     "bp-tasks.md": [],
     "classifiers.md": [],
@@ -13,8 +14,10 @@
     "data-exchange.md": [],
     "esign-mcd.md": [],
     "external-components.md": [],
+    "file-import.md": ["neutral-import-document-lines"],
     "files-and-versions.md": [],
     "forms-validation.md": [],
+    "full-text-search.md": [],
     "fundamentals.md": ["neutral-public-api-boundary"],
     "longs-and-jobs.md": ["neutral-background-progress"],
     "multilang.md": [],
@@ -30,6 +33,7 @@
     "neutral-array-total",
     "neutral-platform-exchange-registration",
     "neutral-form-caption",
+    "neutral-platform-csv-split",
     "other-version-api-boundary"
   ]
 }

@@ -167,11 +167,11 @@ class ApiClaimsValidatorTests(unittest.TestCase):
         with self.assertRaises(Exception):
             validator._coverage_percent("99.99")
 
-    def test_repository_corpus_has_full_coverage_across_24_references(self):
+    def test_repository_corpus_has_full_coverage_across_all_references(self):
         references = sorted((REPO_ROOT / "skills" / "bsp" / "references").glob("*.md"))
         collection = validator.collect_claims(references)
         self.assertEqual(collection.coverage_percent, 100.0)
-        self.assertEqual(len(collection.files_with_claims), 24)
+        self.assertEqual(set(collection.files_with_claims), set(references))
         self.assertEqual(validator.DEFAULT_MIN_FILES, 24)
 
     def _collection(self, text):

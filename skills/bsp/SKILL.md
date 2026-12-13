@@ -1,6 +1,6 @@
 ---
 name: bsp
-description: 'БСП 3.1.11 — библиотека стандартных подсистем 1С. Если подключены стандартные подсистемы и нужно показать ошибку у поля при записи с Отказ, обязательно открой этот скил и base-common.md, даже без слова «БСП» в запросе. Проверка методов и сигнатур БСП всегда требует скила; ВызовСервера и стабильность API — fundamentals.md. Для библиотечной записи при обновлении открой update.md. Только свойство элемента формы (заголовок, видимость), чистый BSL или штатная регистрация изменений узла на платформе — отвечай без открытия скила.'
+description: 'БСП 3.1.11: штатный импорт Excel в табличную часть. Если подключены стандартные подсистемы и нужно показать ошибку у поля при записи с Отказ, обязательно открой этот скил и base-common.md, даже без слова «БСП» в запросе. Проверка методов и сигнатур БСП всегда требует скила; ВызовСервера и стабильность API — fundamentals.md. Для библиотечной записи при обновлении открой update.md. Только свойство элемента формы (заголовок, видимость), чистый BSL или штатная регистрация изменений узла на платформе — отвечай без открытия скила.'
 ---
 
 # Использование БСП 3.1.11 в прикладном коде
@@ -94,7 +94,10 @@ python -X utf8 -c "from pathlib import Path; p=Path('ABSOLUTE_SKILL_MD').parent/
 | Performance assessment, monitoring center, user activity | `references/perf-monitoring.md` |
 | Personal-data protection/destruction dates, classification labels | `references/protection-pd.md` |
 | Connected commands, external reports/processors | `references/commands-external.md` |
-| Printing, print manager, report variants, data composition (SKD) | `references/print-reports.md` |
+| Printing, print manager, report variants, data composition (SKD), scheduled report mailing | `references/print-reports.md` |
+| Barcode image generation (Code128 for printing) | `references/barcode.md` |
+| Import Excel into a document tabular section with the standard loader | `references/file-import.md` |
+| Setting up full-text search and index maintenance | `references/full-text-search.md` |
 | Locking/unlocking form attributes, properties, change-prohibition dates | `references/forms-validation.md` |
 | Files, volumes, versioning, writing a file | `references/files-and-versions.md` |
 | Multilingual code, NStr, current language, localization | `references/multilang.md` |
