@@ -621,10 +621,10 @@ class CdxCommandTests(unittest.TestCase):
         self.assertIn("Select-String", reading_instructions)
         self.assertEqual(command[-1], self.case.task)
 
-    def test_luna_is_the_default_eval_model(self):
-        args = runner.build_parser().parse_args([])
-        self.assertEqual(args.model, "gpt-6-luna")
-        self.assertEqual(runner.build_parser().parse_args(["--model", "gpt-6-luna"]).model, args.model)
+    def test_pi_is_default_and_historical_codex_command_keeps_luna(self):
+        parser = runner.build_parser()
+        self.assertEqual(parser.parse_args([]).transport, "pi")
+        args = parser.parse_args(["--transport", "exec", "--model", "gpt-6-luna"])
         command = runner.build_cdx_command(
             "cdx", self.case, Path("/work"), args.model, None,
             platform_name="posix",

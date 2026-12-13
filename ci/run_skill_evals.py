@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Run reproducible RED/GREEN behavioral evaluations for the BSP skill.
 
-RED and GREEN use the same Codex CLI, model, prompt, and working directory.
+RED and GREEN use the same CLI, model, prompt, and working directory.
 The only intentional difference is the project-scoped skill staged at
 ``<workdir>/.agents/skills/bsp`` for GREEN. The runner never modifies a user
 skill directory and refuses to overwrite an existing staged skill.
@@ -47,7 +47,8 @@ DEFAULT_REFERENCE_MATRIX = REPO_ROOT / "evals" / "reference-matrix.json"
 DEFAULT_SKILL = REPO_ROOT / "skills" / "bsp"
 DEFAULT_WORKDIR = REPO_ROOT / "src"
 DEFAULT_BSL_SRC = REPO_ROOT / "src" / "cf"
-DEFAULT_MODEL = "gpt-6-luna"
+DEFAULT_MODEL = "gpt-6-luna"  # historical Codex profiles
+PI_MODEL = "9Router/nag-deshevo"
 REPORT_SCHEMA_VERSION = 7
 SKILL_CACHE_PATTERNS = ("__pycache__", "*.pyc", "*.pyo")
 WINDOWS_READING_INSTRUCTIONS = (
@@ -382,6 +383,12 @@ def load_method_index(skill_dir: Path, bsl_src: Path | None) -> dict[str, dict[s
             methods[method] = MethodInfo(region=region, signature=signature)
         index[module_path.parents[1].name] = methods
     return index
+
+
+def method_index_sha256(index: dict[str, dict[str, MethodInfo]]) -> str:
+    payload = {module: {name: (method.region, method.signature) for name, method in methods.items()}
+               for module, methods in index.items()}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def extract_jsonl(stdout: str) -> tuple[list[dict], list[str]]:
@@ -1600,21 +1607,33 @@ def find_conflicting_skills(workdir: Path, skill_name: str, target: Path) -> lis
 
 @contextmanager
 def staged_skill(skill_dir: Path, target: Path) -> Iterator[None]:
-    if target.exists():
+    if target.exists() or target.is_symlink():
         raise EvalError(f"Refusing to overwrite existing staged skill: {target}")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(skill_dir, target, ignore=shutil.ignore_patterns(*SKILL_CACHE_PATTERNS))
+    skills_dir = target.parent
+    agents_dir = skills_dir.parent
+    created = []
     try:
-        yield
+        for directory in (agents_dir, skills_dir):
+            try:
+                directory.mkdir(parents=directory == agents_dir)
+                created.append(directory)
+            except FileExistsError:
+                if not directory.is_dir() or directory.is_symlink():
+                    raise EvalError(f"Invalid staging directory: {directory}") from None
+        try:
+            target.mkdir()
+        except FileExistsError:
+            raise EvalError(f"Refusing to overwrite existing staged skill: {target}") from None
+        try:
+            shutil.copytree(skill_dir, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*SKILL_CACHE_PATTERNS))
+            yield
+        finally:
+            if target.exists():
+                shutil.rmtree(target)
     finally:
-        if target.exists():
-            shutil.rmtree(target)
-        skills_dir = target.parent
-        agents_dir = skills_dir.parent
-        if skills_dir.is_dir() and not any(skills_dir.iterdir()):
-            skills_dir.rmdir()
-        if agents_dir.is_dir() and not any(agents_dir.iterdir()):
-            agents_dir.rmdir()
+        for directory in reversed(created):
+            if directory.is_dir() and not any(directory.iterdir()):
+                directory.rmdir()
 
 
 def build_cdx_command(
@@ -1758,6 +1777,8 @@ def infrastructure_reason(execution: dict) -> str | None:
         return "timeout"
     if execution.get("native_isolation_reasons"):
         return "native_isolation"
+    if execution.get("pi_scope_error") and execution.get("json_events"):
+        return "pi_isolation"
     if execution.get("tool_policy_blocked"):
         return "sandbox_policy"
     if execution.get("tool_output_decode_errors"):
@@ -2055,7 +2076,7 @@ def print_summary(report: dict) -> None:
             f"{summary['input_tokens'] + summary['output_tokens']}"
         )
     if "isolation_gate" in report:
-        print(f"Native isolation gate: {'PASS' if report['isolation_gate']['passed'] else 'FAIL'}")
+        print(f"Isolation gate: {'PASS' if report['isolation_gate']['passed'] else 'FAIL'}")
     if "green" in report["phases"]:
         print(f"GREEN gate: {'PASS' if report['gate']['passed'] else 'FAIL'}")
         for reason in report["gate"]["reasons"]:
@@ -2072,15 +2093,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--case", action="append", dest="case_ids", help="Run one case id; repeatable")
     parser.add_argument("--skill", default=str(DEFAULT_SKILL), help="Path to the skill directory")
-    parser.add_argument("--dir", default=str(DEFAULT_WORKDIR), help="Codex working directory")
+    parser.add_argument("--dir", help="Separate consumer directory (required for live Pi evals)")
     parser.add_argument("--bsl-src", default=str(DEFAULT_BSL_SRC), help="Configuration root with CommonModules")
     parser.add_argument("--cdx", default="cdx", help="Codex launcher command (default: cdx)")
-    parser.add_argument("--transport", choices=("exec", "native"), default="exec",
-                        help="native: opt-in app-server profile with same-process per-turn inventory")
+    parser.add_argument("--pi", default="pi", help="Pi launcher command (default: pi)")
+    parser.add_argument("--transport", choices=("pi", "exec", "native"), default="pi",
+                        help="Pi by default; exec and native are historical Codex profiles")
     parser.add_argument("--auth-file", help="native only: existing ChatGPT auth.json outside consumer root")
     parser.add_argument(
-        "--model", default=DEFAULT_MODEL, choices=(DEFAULT_MODEL,),
-        help="Model pinned for all BSP eval runs",
+        "--model", choices=(PI_MODEL, DEFAULT_MODEL),
+        help="Confirm the pinned model for the selected transport",
     )
     parser.add_argument(
         "--reasoning-effort", choices=("low", "medium", "high", "xhigh"),
@@ -2089,10 +2111,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--runs", type=int, default=3, help="Runs per case and phase")
     parser.add_argument(
         "--jobs", type=int, default=6,
-        help="Maximum concurrent cdx invocations (default: 6)",
+        help="Maximum concurrent model invocations (default: 6)",
     )
     parser.add_argument("--phase", choices=("red", "green", "both"), default="both")
-    parser.add_argument("--timeout", type=int, default=600, help="Seconds per cdx invocation")
+    parser.add_argument("--timeout", type=int, default=600, help="Seconds per model invocation")
     parser.add_argument("--output", help="Report JSON path; artifacts are stored beside it")
     parser.add_argument(
         "--resume", action="store_true",
@@ -2109,7 +2131,19 @@ def main() -> None:
     args = build_parser().parse_args()
     native = None
     native_auth = None
+    pi = None
     try:
+        model = PI_MODEL if args.transport == "pi" else DEFAULT_MODEL
+        if args.model is not None and args.model != model:
+            raise EvalError(f"Transport {args.transport} requires model {model}")
+        args.model = model
+        if args.transport == "pi":
+            if args.reasoning_effort or args.auth_file:
+                raise EvalError("Pi uses its configured 9Router provider without a reasoning effort or auth file")
+            if __package__:
+                from . import pi_eval as pi
+            else:
+                import pi_eval as pi
         if args.runs < 1:
             raise EvalError("--runs must be at least 1")
         if args.jobs < 1:
@@ -2123,6 +2157,9 @@ def main() -> None:
 
         cases_path = Path(args.cases).resolve()
         cases = load_cases(cases_path)
+        if pi:
+            for case in cases:
+                pi.validate_task(case.task)
         matrix_path = Path(args.reference_matrix).resolve()
         reference_matrix, unscoped_cases = load_reference_matrix(matrix_path)
         validate_reference_matrix(
@@ -2139,15 +2176,17 @@ def main() -> None:
                 raise EvalError(f"Unknown case id(s): {', '.join(missing)}")
             cases = [case for case in cases if case.id in requested]
         skill_dir = Path(args.skill).resolve()
-        workdir = Path(args.dir).resolve()
+        if pi and not args.dry_run and not args.dir:
+            raise EvalError("Pass --dir pointing to a separate consumer directory for live Pi evals")
+        workdir = Path(args.dir or (REPO_ROOT if pi else DEFAULT_WORKDIR)).resolve()
         bsl_src = Path(args.bsl_src).resolve() if args.bsl_src else None
         skill_name = validate_skill(skill_dir)
         if not workdir.is_dir():
             raise EvalError(f"Working directory not found: {workdir}")
         method_index = load_method_index(skill_dir, bsl_src)
-        cdx = resolve_cdx(args.cdx)
+        launcher = (None if args.dry_run else pi.resolve_launcher(args.pi)) if pi else resolve_cdx(args.cdx)
         stage_target = workdir / ".agents" / "skills" / skill_name
-        conflicts = find_conflicting_skills(workdir, skill_name, stage_target)
+        conflicts = [] if pi else find_conflicting_skills(workdir, skill_name, stage_target)
         if conflicts:
             joined = "\n  ".join(str(path) for path in conflicts)
             raise EvalError(
@@ -2165,6 +2204,17 @@ def main() -> None:
             report_path = artifact_dir / "report.json"
 
         phases = ["red", "green"] if args.phase == "both" else [args.phase]
+        if pi and not args.dry_run:
+            if (workdir.is_relative_to(REPO_ROOT) or REPO_ROOT.is_relative_to(workdir)
+                    or skill_dir.is_relative_to(workdir) or workdir.is_relative_to(skill_dir)):
+                raise EvalError("Use a separate consumer directory outside the developer checkout and skill source")
+            if report_path.is_relative_to(workdir) or artifact_dir.resolve().is_relative_to(workdir):
+                raise EvalError("Store Pi reports and artifacts outside the consumer directory")
+            if any((workdir / path).exists() for path in ("bsp3111_md", "bsp321_md", "src/cf", "CommonModules")):
+                raise EvalError("Consumer directory contains developer BSP sources")
+            if stage_target.exists() or stage_target.is_symlink():
+                raise EvalError(f"Refusing existing staged skill: {stage_target}")
+            ordinary_fixture_manifest(skill_dir, skill_dir / ".git")  # Refuse linked skill input.
         if args.transport == "native":
             if __package__:
                 from . import native_eval as native
@@ -2184,14 +2234,12 @@ def main() -> None:
                 native_auth = native.load_auth(auth_path)
         elif args.auth_file:
             raise EvalError("--auth-file is only supported with --transport native")
-        fixture_baseline = (
-            ordinary_fixture_manifest(workdir, stage_target)
-            if native and not args.dry_run else None
-        )
+        track_fixture = bool((native or pi) and not args.dry_run)
+        fixture_baseline = ordinary_fixture_manifest(workdir, stage_target) if track_fixture else None
         report_settings = {
-            "launcher": cdx,
+            "launcher": launcher,
             "transport": args.transport,
-            "transport_profile": native.PROFILE if native else "exec",
+            "transport_profile": native.PROFILE if native else ("pi-readonly-v1" if pi else "exec"),
             "native_helper_sha256": file_sha256(Path(native.__file__)) if native else None,
             "native_probe_sha256": file_sha256(Path(native.probe.__file__)) if native else None,
             "auth_identity_sha256": native.auth_identity(native_auth) if native_auth else None,
@@ -2211,6 +2259,13 @@ def main() -> None:
             "min_activation_rate": args.min_activation_rate,
         }
 
+        if pi and launcher:
+            report_settings.update(
+                pi_version=pi.version(launcher),
+                pi_helper_sha256=file_sha256(Path(pi.__file__)),
+                pi_read_tool_sha256=file_sha256(pi.EXTENSION),
+                pi_method_index_sha256=method_index_sha256(method_index),
+            )
         if args.dry_run:
             covered_references = sum(bool(case_ids) for case_ids in reference_matrix.values())
             print(f"PASS: {len(cases)} eval cases are valid.")
@@ -2221,19 +2276,20 @@ def main() -> None:
             print(f"Skill: {skill_dir} ({skill_name})")
             print(f"Workdir: {workdir}")
             print(f"BSL modules indexed: {len(method_index)}")
-            print(f"Launcher: {cdx}")
+            print(f"Launcher: {launcher or args.pi + ' (not started)'}")
             print(f"Model: {args.model}")
             print(f"Transport: {args.transport}")
             print(f"GREEN staging target: {stage_target}")
             return
 
+        assert launcher is not None  # dry-run returned without resolving Pi
         if args.resume:
             try:
                 report = json.loads(report_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
                 raise EvalError(f"Cannot read resume report {report_path}: {exc}") from exc
             validate_resume_report(report, report_settings)
-            if native and (not isinstance(report.get("ordinary_fixture_baseline"), dict)
+            if track_fixture and (not isinstance(report.get("ordinary_fixture_baseline"), dict)
                            or report["ordinary_fixture_baseline"] != fixture_baseline):
                 raise EvalError("Cannot resume: ordinary consumer fixture differs or baseline is missing")
             artifact_dir.mkdir(parents=True, exist_ok=True)
@@ -2243,13 +2299,13 @@ def main() -> None:
             report["jobs"] = args.jobs
         else:
             artifact_dir.mkdir(parents=True, exist_ok=False)
-            report = {
+            report: dict = {
                 "schema_version": REPORT_SCHEMA_VERSION,
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 **report_settings,
                 "jobs": args.jobs,
                 "complete": False,
-                **({"ordinary_fixture_baseline": fixture_baseline} if native else {}),
+                **({"ordinary_fixture_baseline": fixture_baseline} if track_fixture else {}),
                 "phases": {},
                 "report_path": str(report_path),
             }
@@ -2262,8 +2318,8 @@ def main() -> None:
         report.pop("ordinary_fixture_gate", None)
         atomic_write_json(report_path, report)
 
-        def check_fixture(label: str) -> bool:
-            if not native:
+        def check_fixture(label: str, *, persist: bool = True) -> bool:
+            if not track_fixture:
                 return True
             current = ordinary_fixture_manifest(workdir, stage_target)
             report.setdefault("ordinary_fixture_checks", {})[label] = current
@@ -2272,18 +2328,19 @@ def main() -> None:
                 report["ordinary_fixture_gate"] = {
                     "passed": False, "reasons": [f"Ordinary consumer fixture differs at {label}"],
                 }
-            atomic_write_json(report_path, report)
+            if persist:
+                atomic_write_json(report_path, report)
             return passed
 
         if not check_fixture("before_warmup"):
-            raise EvalError("Ordinary consumer fixture changed before native warmup")
+            raise EvalError("Ordinary consumer fixture changed before the eval")
         home_context = native.authenticated_home(native_auth) if native else _null_context()
         with home_context as native_home:
             if native:
                 # Cold concurrent app-servers race SQLite bootstrap in a fresh
                 # CODEX_HOME. Initialize once before any worker/model turn.
                 warmup = native.restored_snapshot(
-                    cdx, workdir, native_home, args.model, args.reasoning_effort,
+                    launcher, workdir, native_home, args.model, args.reasoning_effort,
                     args.timeout, report["auth_identity_sha256"],
                 )
                 warmup_reasons = native.phase_inventory_reasons(
@@ -2296,15 +2353,25 @@ def main() -> None:
             for phase in phases:
                 if not check_fixture(f"before_{phase}"):
                     raise EvalError(f"Ordinary consumer fixture changed before {phase.upper()} model calls")
+                previous = report["phases"].get(phase, {})
+                stored_runs = previous.get("run_matrix")
+                if pi:
+                    # A trace saved mid-phase is evidence, not a reusable outcome.
+                    if previous.get("integrity_verified") is not True:
+                        stored_runs = None
+                    previous["integrity_verified"] = False
+                    atomic_write_json(report_path, report)
                 context = staged_skill(skill_dir, stage_target) if phase == "green" else _null_context()
                 with context:
+                    if pi and phase == "green" and skill_sha256(stage_target) != report["skill_sha256"]:
+                        raise EvalError("Pi staged skill differs from its source fingerprint")
                     def execute(case: EvalCase, run_number: int) -> dict:
                         print(
                             f"[{phase.upper()}] {case.id} run {run_number}/{args.runs}",
                             flush=True,
                         )
                         parameters = (
-                            cdx, case, workdir, artifact_dir, phase, run_number,
+                            launcher, case, workdir, artifact_dir, phase, run_number,
                             args.model, args.reasoning_effort, args.timeout, skill_name,
                         )
                         if native:
@@ -2312,6 +2379,9 @@ def main() -> None:
                                 *parameters, native_home, report["skill_sha256"],
                                 report["auth_identity_sha256"],
                             )
+                        elif pi:
+                            execution = pi.run(launcher, case, workdir, artifact_dir, phase, run_number,
+                                               args.timeout, stage_target)
                         else:
                             execution = run_cdx(*parameters)
                         execution["score"] = score_response(
@@ -2347,7 +2417,6 @@ def main() -> None:
                         }
                         atomic_write_json(report_path, report)
 
-                    stored_runs = report.get("phases", {}).get(phase, {}).get("run_matrix")
                     initial_matrix = resume_run_matrix(cases, args.runs, stored_runs)
                     run_matrix = execute_run_matrix(
                         cases, args.runs, args.jobs, execute,
@@ -2355,6 +2424,8 @@ def main() -> None:
                         initial_matrix=initial_matrix,
                     )
                     phase_cases = phase_case_records(cases, run_matrix, args.runs)
+                    if pi and phase == "green" and skill_sha256(stage_target) != report["skill_sha256"]:
+                        raise EvalError("Pi staged skill changed during GREEN")
                 report["phases"][phase] = {
                     "run_matrix": {
                         case.id: run_matrix[index] for index, case in enumerate(cases)
@@ -2365,6 +2436,11 @@ def main() -> None:
                 atomic_write_json(report_path, report)
                 if not check_fixture(f"after_{phase}_cleanup"):
                     raise EvalError(f"Ordinary consumer fixture changed after {phase.upper()} cleanup")
+                if pi:
+                    if stage_target.exists() or stage_target.is_symlink():
+                        raise EvalError(f"Pi staging was not removed after {phase.upper()}")
+                    report["phases"][phase]["integrity_verified"] = True
+                    atomic_write_json(report_path, report)
                 phase_quota_stop = any(
                     run and run.get("hard_usage_limit")
                     for runs_by_case in report["phases"][phase]["run_matrix"].values()
@@ -2380,7 +2456,7 @@ def main() -> None:
                     break
             if native:
                 report["native_restored_red"] = native.restored_snapshot(
-                    cdx, workdir, native_home, args.model, args.reasoning_effort,
+                    launcher, workdir, native_home, args.model, args.reasoning_effort,
                     args.timeout, report["auth_identity_sha256"],
                 )
                 atomic_write_json(report_path, report)
@@ -2398,6 +2474,26 @@ def main() -> None:
                 "profile": native.PROFILE, "passed": not isolation_reasons,
                 "reasons": isolation_reasons,
             }
+            gate_reasons.extend(isolation_reasons)
+        if pi:
+            fixture_passed = (check_fixture("after_cleanup", persist=False)
+                              and not stage_target.exists() and not stage_target.is_symlink())
+            if not fixture_passed:
+                for data in report["phases"].values():
+                    data["integrity_verified"] = False
+            phase_runs = {phase: [run for runs in data["run_matrix"].values() for run in runs if run]
+                          for phase, data in report["phases"].items()}
+            isolation_reasons = []
+            if not fixture_passed:
+                isolation_reasons.append("Consumer fixture or staged skill was not restored")
+            if any(run["skill_activated"] for run in phase_runs.get("red", [])):
+                isolation_reasons.append("BSP was read in RED")
+            if any(run.get("pi_scope_error") for runs in phase_runs.values() for run in runs):
+                isolation_reasons.append("One or more Pi runs lack valid scope evidence")
+            report["ordinary_fixture_gate"] = {"passed": fixture_passed,
+                                               "reasons": isolation_reasons[:1] if not fixture_passed else []}
+            report["isolation_gate"] = {"profile": report["transport_profile"],
+                                        "passed": not isolation_reasons, "reasons": isolation_reasons}
             gate_reasons.extend(isolation_reasons)
         if "green" in report["phases"]:
             green = report["phases"]["green"]["summary"]
@@ -2425,7 +2521,8 @@ def main() -> None:
         if not args.no_fail and not report["gate"]["passed"]:
             sys.exit(1)
     except RuntimeError as exc:
-        if not isinstance(exc, EvalError) and (native is None or not isinstance(exc, native.probe.ProbeError)):
+        if not (isinstance(exc, EvalError) or (pi and isinstance(exc, pi.EvalError))
+                or (native and isinstance(exc, native.probe.ProbeError))):
             raise
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(2)

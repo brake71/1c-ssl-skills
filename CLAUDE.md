@@ -92,18 +92,23 @@ python ci/run_skill_evals.py --dry-run
 Если `src/cf/` отсутствует, выполнить первые две команды и явно сообщить, что
 полная семантическая проверка не запускалась.
 
-Все новые поведенческие прогоны БСП выполнять только на `gpt-6-luna`
-(раннер выбирает её автоматически). Сначала выполнить быстрый RED/GREEN-прогон
-одного сценария через `cdx`, затем перед релизом — полный прогон с тремя повторами:
+Новые поведенческие прогоны выполнять **через Pi на `9Router/nag-deshevo`**
+(профиль по умолчанию, без thinking). Исторические результаты Codex/Luna не
+пересчитывать и не возобновлять на Pi. Сначала — один живой RED/GREEN,
+перед релизом — обе матрицы по три повтора с неизменными порогами:
 
 ```bash
-python ci/run_skill_evals.py --case message-bound-to-field --runs 1
-python ci/run_skill_evals.py --runs 3 --jobs 6
+consumer=$(mktemp -d "${TMPDIR:-/tmp}/bsp-consumer.XXXXXX")
+python3 ci/run_skill_evals.py --dir "$consumer" --case message-bound-to-field --runs 1
+python3 ci/run_skill_evals.py --dir "$consumer" --runs 3 --jobs 6
+python3 ci/run_skill_evals.py --dir "$consumer" --runs 3 --jobs 6 \
+  --cases evals/activation-cases.json --reference-matrix evals/activation-reference-matrix.json
 ```
 
-`--jobs` ограничивает число одновременных запусков `cdx`; каждый запуск
-использует отдельные файлы артефактов, а общий GREEN staging остаётся только
-для чтения.
+`--dir` — отдельный каталог вне checkout без исходников разработчика.
+Pi получает только ограниченный `read`: README тестового проекта и Markdown
+стейджинга, без shell и записи. `--jobs` ограничивает модельные вызовы.
+Сохранять JSONL и реальные FAIL; не повторять качественные FAIL ради PASS.
 
 Runner не должен изменять глобальные скилы. GREEN staging разрешён только в
 `<dir>/.agents/skills/bsp`; существующий каталог с таким именем нельзя

@@ -138,11 +138,13 @@ reference-файлы остаются пригодны для использов
 ## Разработка и проверки
 
 ```bash
-python -m unittest discover -s tests -v
-python ci/validate_key_methods.py --coverage-only
-python ci/validate_key_methods.py --src src/cf
-python ci/check_critical_examples.py
-python ci/run_skill_evals.py --dry-run
+python3 -m unittest discover -s tests -v
+python3 ci/validate_key_methods.py --coverage-only
+python3 ci/validate_key_methods.py --src src/cf
+python3 ci/check_critical_examples.py
+python3 ci/run_skill_evals.py --dry-run --bsl-src tests/fixtures/cf
+python3 ci/run_skill_evals.py --dry-run --bsl-src tests/fixtures/cf \
+  --cases evals/activation-cases.json --reference-matrix evals/activation-reference-matrix.json
 ```
 
 CI также проверяет компиляцию скриптов, обязательность `--src`, покрытие
@@ -172,7 +174,7 @@ fingerprint скила. Архивы содержат только `skills/bsp`,
 
 Перед публикацией проверьте установку из `extracted/` обоими упакованными
 установщиками в локальный путь с пробелами. Сверьте fingerprint и состав
-`extracted/skills/bsp` с проверенным native 3× скилом, а runner и corpora —
+`extracted/skills/bsp` со скилом, проверенным в 3× прогоне, а runner и corpora —
 с отчётами; при одинаковых байтах повторять полный прогон из архива не нужно.
 При изменении скила или критериев оценки понадобится новая frozen проверка.
 Сборка и проверки не создают тег и не публикуют релиз.
@@ -184,8 +186,8 @@ fingerprint скила. Архивы содержат только `skills/bsp`,
 Статические проверки подтверждают содержимое справочников, но не активацию
 скила и качество ответа агента. Для этого используются корпус
 `evals/cases.json`, машинно проверяемая матрица
-`evals/reference-matrix.json` (`reference → eval case IDs`) и запуск Codex через
-команду `cdx`. Пустой список в матрице явно фиксирует пробел поведенческого
+`evals/reference-matrix.json` (`reference → eval case IDs`) и Pi CLI.
+Пустой список в матрице явно фиксирует пробел поведенческого
 покрытия; dry-run проверяет точное соответствие матрицы корпусу и всем 24
 reference-файлам. Это преимущественно guided-корпус. Отдельные задания для
 самостоятельной активации и отрицательных границ лежат в
@@ -193,13 +195,13 @@ reference-файлам. Это преимущественно guided-корпу�
 `evals/activation-reference-matrix.json`; их результаты нельзя складывать с
 основным gate в одну метрику.
 
-Activation-корпус содержит 10 сценариев и покрывает 5/24 references.
+Activation-корпус содержит 11 сценариев и покрывает 6/24 references.
 Сквозная задача может объявить `secondary_references` в дополнение к
 основному `reference`: матрица должна перечислить её во всех заявленных
 разделах, а GREEN должен успешно прочитать **каждый** файл. В execution
 сохраняются `reference_reads` и `reference_evidence_by_file`; агрегированный
 `expected_reference_read` истинный только при чтении всех ожидаемых файлов.
-Успешный ответ или listing не заменяют чтения; reader exit 1 остаётся FAIL.
+Успешный ответ или listing не заменяют чтения; неуспешный read не засчитывается.
 Это расширение корпуса, не доказательство качества всех 24 разделов.
 `required_syntax_patterns` проверяет связанные условия на синтаксисе одного
 BSL-фрагмента без комментариев и строковых литералов; в RLS-сценарии отказ
@@ -224,17 +226,23 @@ BSL-фрагмента без комментариев и строковых л�
 не объявляются проверенными. Результат виден в `error_handling_rule_passed`
 и учитывается в числе выполненных требований.
 
+Для живого прогона нужен Pi (проверено на 1.10.0) с настроенным
+`9Router/nag-deshevo`, без thinking. Проверьте имя командой
+`pi --offline --list-models nag-deshevo`; наличие в списке не проверяет доступ.
+Запускайте из корня репозитория, но передавайте отдельный нейтральный
+consumer-каталог **вне checkout**, без выгрузки и данных разработчика:
+
 ```bash
-# Быстрый прогон одного сценария: без скила и со скилом.
-python ci/run_skill_evals.py --case message-bound-to-field --runs 1
-
-# Полный прогон: явно фиксируем модель и reasoning effort.
-python ci/run_skill_evals.py --runs 3 --jobs 6 --model gpt-6-luna --reasoning-effort medium
-
-# Возобновляемый прогон с теми же параметрами и фиксированным путём отчёта.
-python ci/run_skill_evals.py --runs 3 --jobs 6 --model gpt-6-luna --reasoning-effort medium --output .tmp/release-eval.json
-python ci/run_skill_evals.py --runs 3 --jobs 6 --model gpt-6-luna --reasoning-effort medium --output .tmp/release-eval.json --resume
+consumer=$(mktemp -d "${TMPDIR:-/tmp}/bsp-consumer.XXXXXX")
+python3 ci/run_skill_evals.py --dir "$consumer" --case message-bound-to-field --runs 1
+python3 ci/run_skill_evals.py --dir "$consumer" --runs 3 --jobs 6 --output .tmp/pi-guided.json
+python3 ci/run_skill_evals.py --dir "$consumer" --runs 3 --jobs 6 \
+  --cases evals/activation-cases.json --reference-matrix evals/activation-reference-matrix.json \
+  --output .tmp/pi-activation.json
 ```
+
+При инфраструктурном сбое повторите ту же команду с тем же consumer-каталогом
+и `--resume`. Dry-run на тестовой выгрузке не требует ни Pi, ни сети.
 
 Fingerprint скила вычисляется по точным байтам и относительным POSIX-именам
 в едином регистрозависимом порядке на всех ОС. Отчёты со старым платформенным
@@ -243,7 +251,9 @@ Fingerprint скила вычисляется по точным байтам и 
 При `--resume` runner проверяет модель, корпус, скил, SHA256 самого runner,
 число повторов, фазы и пороги; сохраняет уже завершённые качественные результаты
 и повторяет только отсутствующие, незавершённые или инфраструктурно упавшие
-запуски. Отчёт атомарно обновляется после каждого `case × phase × run`.
+запуски. Исключение: Pi повторяет всю фазу, если она была прервана до
+проверки целостности или не прошла её. Отчёт атомарно обновляется после
+каждого `case × phase × run`.
 Текущая схема отчёта — v7. Исторические релизные результаты не пересчитываются.
 GREEN gate требует `false_activation_runs=0`: даже одно открытие скила
 в сценарии с `should_trigger: false` проваливает проверку, независимо от большинства.
@@ -255,22 +265,26 @@ GREEN gate требует `false_activation_runs=0`: даже одно откр�
 `hard_usage_limit_stop`. После сброса квоты запустите ту же команду с `--resume`.
 Временный rate limit очередь не останавливает.
 
-`--jobs` задаёт предельное число одновременных запусков `cdx`; значение `6`
-сокращает длительность полного прогона, не меняя число повторов и пороги.
-Все новые поведенческие прогоны (`exec` и `native`) используют `gpt-6-luna`.
-Флаг `--model` можно опустить; другое значение скрипт отклонит. Отчёты прежних
-моделей остаются историческими: для Luna нужен новый отчёт, не `--resume`.
+`--jobs` ограничивает число параллельных модельных вызовов. Профиль по
+умолчанию — `pi`; он фиксирует модель, версию Pi, хеши транспорта, read-tool,
+индекса API и consumer-файлов. Отчёты Pi — отдельный baseline, не продолжение
+Codex/Luna. Исторический `--transport exec` и `--transport native` требуют
+Codex и сохранены для воспроизведения прежних проверок.
 
-По умолчанию RED и GREEN выполняются в каталоге разработчика `src/`.
-Для проверки потребительского проекта используйте `--dir PATH`: исходников
-БСП и локальной документации разработчика в нём быть не должно. В GREEN
-runner временно устанавливает только `bsp` в `PATH/.agents/skills/bsp`, затем
-удаляет staging; существующий `bsp` не перезаписывается. Python cache не
-копируется и не входит в fingerprint скила. Глобальные каталоги скилов не
-изменяются. Сырые JSONL-события, ответы и отчёт
-сохраняются в `.tmp/bsp-evals/`.
+В GREEN runner временно копирует `bsp` в `<dir>/.agents/skills/bsp` и передаёт
+его Pi через `--skill`; RED скил не получает. Существующий staging не
+перезаписывается. Глобальные скилы, расширения, MCP, контекстные файлы и запись
+сессий отключены. Модели доступен только ограниченный `read`: README consumer
+и Markdown стейджинга, без shell или записи. Активация и чтение справочников
+засчитываются по успешным событиям с непустым текстом и точным путём; обычные
+consumer-файлы проверяются по хешам до и после. Это изоляция на уровне
+инструментов Pi, не Codex native inventory и не песочница ОС.
+При `--output` отчёт и артефакты должны находиться вне consumer-каталога;
+по умолчанию используется `.tmp/bsp-evals/`.
 
-Runner изолирует запуск флагами `--ignore-user-config`, `--ignore-rules` и
+### Исторические профили Codex
+
+В историческом `exec` runner изолирует запуск флагами `--ignore-user-config`, `--ignore-rules` и
 `--sandbox read-only`. На Windows он дополнительно задаёт
 `windows.sandbox="unelevated"`: без явного backend после отключения
 пользовательского config Codex блокирует даже команды чтения. Такие отказы
@@ -306,7 +320,7 @@ restricted token: до прогона нужно проверить реальн
 служебного API и модулей `*Переопределяемый`, запрещённые антипаттерны и расход
 токенов. Ненулевой код означает, что GREEN не достиг заданных порогов.
 
-### Native runtime transport (отдельный профиль)
+### Native runtime transport (исторический Codex-профиль)
 
 `--transport native` выполняет модельный turn через app-server и сохраняет
 native inventory **до и после turn в том же процессе**, с thread/turn IDs.
@@ -396,7 +410,7 @@ quality/fixture/isolation gates PASS. Два individual FAIL и ограниче
 Для выпуска требуется сверить точные файлы Git-архива с этим fingerprint;
 проверку раннего архива нельзя выдавать за проверку текущего.
 
-### Native preflight изоляции (без вызова модели)
+### Native preflight изоляции (исторический Codex-профиль, без вызова модели)
 
 Для отдельного потребительского **Git-корня вне этого репозитория** можно
 сравнить native-каталоги RED/GREEN и проверить возврат к RED после cleanup:
