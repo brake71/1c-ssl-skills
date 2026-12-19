@@ -57,7 +57,7 @@
 ## Baseline log (RED-фаза, §9.0)
 
 **Дата:** 2026-06-07
-**Модель:** `9router/my-free`
+**Модель:** локальный профиль
 **Версия opencode:** 1.16.2
 **Run mode:** `--runs 1` (sanity-check, не majority vote)
 
@@ -79,7 +79,7 @@
 ## Smoke-test log (GREEN-фаза, §9.2 / §9.4)
 
 **Дата:** 2026-06-07
-**Модель:** `9router/my-free`
+**Модель:** локальный профиль
 **Версия opencode:** 1.16.2
 **Run mode:** `--runs 1` (sanity-check, не majority vote)
 

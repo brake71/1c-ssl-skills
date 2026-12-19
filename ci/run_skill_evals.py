@@ -48,7 +48,6 @@ DEFAULT_SKILL = REPO_ROOT / "skills" / "bsp"
 DEFAULT_WORKDIR = REPO_ROOT / "src"
 DEFAULT_BSL_SRC = REPO_ROOT / "src" / "cf"
 DEFAULT_MODEL = "gpt-6-luna"  # historical Codex profiles
-PI_MODEL = "9Router/nag-deshevo"
 REPORT_SCHEMA_VERSION = 7
 SKILL_CACHE_PATTERNS = ("__pycache__", "*.pyc", "*.pyo")
 WINDOWS_READING_INSTRUCTIONS = (
@@ -2101,8 +2100,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Pi by default; exec and native are historical Codex profiles")
     parser.add_argument("--auth-file", help="native only: existing ChatGPT auth.json outside consumer root")
     parser.add_argument(
-        "--model", choices=(PI_MODEL, DEFAULT_MODEL),
-        help="Confirm the pinned model for the selected transport",
+        "--model",
+        help="Pi: explicit provider/model (or BSP_EVAL_MODEL); Codex: historical pinned model",
     )
     parser.add_argument(
         "--reasoning-effort", choices=("low", "medium", "high", "xhigh"),
@@ -2133,17 +2132,22 @@ def main() -> None:
     native_auth = None
     pi = None
     try:
-        model = PI_MODEL if args.transport == "pi" else DEFAULT_MODEL
-        if args.model is not None and args.model != model:
-            raise EvalError(f"Transport {args.transport} requires model {model}")
-        args.model = model
         if args.transport == "pi":
+            args.model = args.model or os.environ.get("BSP_EVAL_MODEL")
+            if args.model is None and not args.dry_run:
+                raise EvalError("Live Pi evals require --model provider/model or BSP_EVAL_MODEL")
+            if args.model is not None and not re.fullmatch(r"[^/\s]+/\S+", args.model):
+                raise EvalError("Pi model must be specified as provider/model")
             if args.reasoning_effort or args.auth_file:
-                raise EvalError("Pi uses its configured 9Router provider without a reasoning effort or auth file")
+                raise EvalError("Pi uses its configured provider without a reasoning effort or auth file")
             if __package__:
                 from . import pi_eval as pi
             else:
                 import pi_eval as pi
+        else:
+            if args.model is not None and args.model != DEFAULT_MODEL:
+                raise EvalError(f"Transport {args.transport} requires model {DEFAULT_MODEL}")
+            args.model = DEFAULT_MODEL
         if args.runs < 1:
             raise EvalError("--runs must be at least 1")
         if args.jobs < 1:
@@ -2381,7 +2385,7 @@ def main() -> None:
                             )
                         elif pi:
                             execution = pi.run(launcher, case, workdir, artifact_dir, phase, run_number,
-                                               args.timeout, stage_target)
+                                               args.timeout, stage_target, args.model)
                         else:
                             execution = run_cdx(*parameters)
                         execution["score"] = score_response(

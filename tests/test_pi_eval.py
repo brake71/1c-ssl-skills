@@ -9,9 +9,12 @@ from ci import pi_eval
 from ci import run_skill_evals as runner
 
 
-def assistant(text, stop="stop", model="nag-deshevo"):
+MODEL = "test-provider/test-model"
+
+
+def assistant(text, stop="stop", model="test-model"):
     return {"type": "message_end", "message": {
-        "role": "assistant", "provider": "9Router", "model": model,
+        "role": "assistant", "provider": "test-provider", "model": model,
         "stopReason": stop, "content": [{"type": "text", "text": text}],
         "usage": {"input": 5, "output": 2, "cacheRead": 3},
     }}
@@ -43,7 +46,7 @@ class PiEvalTests(unittest.TestCase):
             assistant("intermediate", "toolUse"), assistant("ответ"),
             {"type": "agent_settled", "aborted": False},
         ]
-        got = pi_eval.parse_events(events, stage, (base.name, extra.name))
+        got = pi_eval.parse_events(events, stage, (base.name, extra.name), MODEL)
         self.assertEqual(got["response"], "ответ")
         self.assertTrue(got["skill_activated"])
         self.assertEqual(got["reference_reads"], {base.name: True, extra.name: False})
@@ -56,7 +59,7 @@ class PiEvalTests(unittest.TestCase):
                        [assistant("answer")],
                        [assistant("answer", model="other"), {"type": "agent_settled", "aborted": False}],
                        [assistant("prior"), assistant("", "error"), {"type": "agent_settled", "aborted": False}]):
-            got = pi_eval.parse_events(events, stage, ())
+            got = pi_eval.parse_events(events, stage, (), MODEL)
             self.assertTrue(got["trace_error"])
             self.assertEqual(got["response"], "")
 
@@ -81,8 +84,9 @@ class PiEvalTests(unittest.TestCase):
 
     def test_green_only_skill_and_only_guarded_tool(self):
         stage = Path("/consumer/.agents/skills/bsp")
-        red = pi_eval.command("pi", "--literal-task", stage, "red")
-        green = pi_eval.command("pi", "--literal-task", stage, "green")
+        red = pi_eval.command("pi", "--literal-task", stage, "red", MODEL)
+        green = pi_eval.command("pi", "--literal-task", stage, "green", MODEL)
+        self.assertEqual(red[red.index("--model") + 1], MODEL)
         self.assertNotIn("--skill", red)
         self.assertEqual(green, red[:-2] + ["--skill", str(stage)] + red[-2:])
         self.assertEqual(red[-2:], ["--", "--literal-task"])
@@ -93,7 +97,7 @@ class PiEvalTests(unittest.TestCase):
     def test_cli_resource_syntax_is_rejected(self):
         for task in ("@fixture.md", "  @fixture.md", "/skill:bsp test"):
             with self.subTest(task=task), self.assertRaisesRegex(runner.EvalError, "plain text"):
-                pi_eval.command("pi", task, Path("consumer"), "green")
+                pi_eval.command("pi", task, Path("consumer"), "green", MODEL)
 
     def test_existing_empty_staging_parents_are_preserved(self):
         with tempfile.TemporaryDirectory() as root:
@@ -113,10 +117,11 @@ class PiEvalTests(unittest.TestCase):
             output = Path(root) / "report.json"
             case_id = "message-bound-to-field"
             argv = ["runner", "--dir", str(workdir), "--case", case_id, "--runs", "1",
-                    "--jobs", "1", "--bsl-src", "", "--output", str(output), "--no-fail"]
+                    "--jobs", "1", "--bsl-src", "", "--model", MODEL, "--output", str(output), "--no-fail"]
             attempts = []
 
-            def run(_pi, _case, _workdir, _artifacts, phase, _number, _timeout, _stage):
+            def run(_pi, _case, _workdir, _artifacts, phase, _number, _timeout, _stage, model):
+                self.assertEqual(model, MODEL)
                 attempts.append(phase)
                 if attempts == ["red", "green"]:
                     fixture.write_text("changed during GREEN", encoding="utf-8")

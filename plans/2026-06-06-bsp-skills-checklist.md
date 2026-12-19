@@ -82,6 +82,6 @@
 
 > Все L0–L3 скилы завершены. На 2026-06-07 оставшийся backlog пуст.
 >
-> **Оговорка по RED/Smoke-test:** RED-baseline (opencode run) и smoke-test GREEN-фазы (test-harness.sh) **не прогонялись** в этой итерации по явному указанию пользователя. Все 23 созданных скила прошли **статическую верификацию** (Verification log, Self-check §9.1) на основе `src/cf/CommonModules/*/Ext/Module.bsl` и `bsp3111_md/`. Живой RED/GREEN-прогон (требует `opencode run` + `9router/my-free`) — задача следующей итерации.
+> **Оговорка по RED/Smoke-test:** RED-baseline (opencode run) и smoke-test GREEN-фазы (test-harness.sh) **не прогонялись** в этой итерации по явному указанию пользователя. Все 23 созданных скила прошли **статическую верификацию** (Verification log, Self-check §9.1) на основе `src/cf/CommonModules/*/Ext/Module.bsl` и `bsp3111_md/`. Живой RED/GREEN-прогон (требует `opencode run` + локальный профиль модели) — задача следующей итерации.
 
 *(Обновлять сводку после каждой отметки чек-бокса.)*

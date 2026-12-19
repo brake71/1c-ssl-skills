@@ -9,9 +9,9 @@ from html import unescape
 from pathlib import Path
 
 if __package__:
-    from .run_skill_evals import EvalError, PI_MODEL, extract_jsonl
+    from .run_skill_evals import EvalError, extract_jsonl
 else:
-    from run_skill_evals import EvalError, PI_MODEL, extract_jsonl
+    from run_skill_evals import EvalError, extract_jsonl
 
 EXTENSION = Path(__file__).with_name("pi_eval_read.ts")
 SYSTEM_PROMPT = "You are a coding assistant running inside Pi. Answer the user's task."
@@ -24,9 +24,9 @@ def validate_task(task):
         raise EvalError("Pi eval tasks must be plain text, not attachments or slash commands")
 
 
-def command(pi, task, stage, phase):
+def command(pi, task, stage, phase, model):
     validate_task(task)
-    args = [pi, "--offline", "-p", "--mode", "json", "--no-session", "--model", PI_MODEL,
+    args = [pi, "--offline", "-p", "--mode", "json", "--no-session", "--model", model,
             "--system-prompt", SYSTEM_PROMPT, "--append-system-prompt", ADDENDUM,
             "--thinking", "off", "--no-approve", "--no-extensions", "--no-mcp",
             "--no-context-files", "--no-prompt-templates", "--no-skills",
@@ -51,7 +51,7 @@ def resolve_launcher(pi):
     return str(Path(launcher).absolute())
 
 
-def parse_events(events, stage, references):
+def parse_events(events, stage, references, model):
     started, reads, usage, messages = set(), {}, {}, []
     decode_errors = []
     for event in events:
@@ -85,7 +85,7 @@ def parse_events(events, stage, references):
     trace_error = None
     if not final:
         trace_error = "Pi emitted no assistant message"
-    elif any(f"{message.get('provider')}/{message.get('model')}" != PI_MODEL for message in messages):
+    elif any(f"{message.get('provider')}/{message.get('model')}" != model for message in messages):
         trace_error = "Pi returned a different provider/model than requested"
     elif (final.get("stopReason") != "stop"
           or not any(event.get("type") == "agent_settled" and event.get("aborted") is False for event in events)):
@@ -136,7 +136,7 @@ def scope_error(events, stage, phase):
     return verify_scope()
 
 
-def run(pi, case, workdir, artifact_dir, phase, run_number, timeout, stage):
+def run(pi, case, workdir, artifact_dir, phase, run_number, timeout, stage, model):
     env = os.environ.copy()
     env.pop("BSP_EVAL_STAGED_SKILL", None)
     if phase == "green":
@@ -144,7 +144,7 @@ def run(pi, case, workdir, artifact_dir, phase, run_number, timeout, stage):
     start = time.monotonic()
     timed_out = False
     try:
-        completed = subprocess.run(command(pi, case.task, stage, phase), cwd=workdir, env=env,
+        completed = subprocess.run(command(pi, case.task, stage, phase, model), cwd=workdir, env=env,
                                    capture_output=True, timeout=timeout, check=False)
         stdout, stderr, status = completed.stdout, completed.stderr, completed.returncode
     except subprocess.TimeoutExpired as exc:
@@ -156,10 +156,10 @@ def run(pi, case, workdir, artifact_dir, phase, run_number, timeout, stage):
     prefix = f"{case.id}.{phase}.{run_number}"
     events, noise = extract_jsonl(stdout)
     try:
-        execution = parse_events(events, stage, case.required_references)
+        execution = parse_events(events, stage, case.required_references, model)
         scope = scope_error(events, stage, phase)
     except (AttributeError, KeyError, TypeError, ValueError):
-        execution = parse_events([], stage, case.required_references)
+        execution = parse_events([], stage, case.required_references, model)
         execution["trace_error"] = "Malformed Pi JSONL event"
         scope = "Cannot verify Pi scope from malformed JSONL"
     if scope:

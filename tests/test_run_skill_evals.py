@@ -633,11 +633,13 @@ class CdxCommandTests(unittest.TestCase):
         model_index = command.index("--model")
         self.assertEqual(command[model_index + 1], "gpt-6-luna")
 
-    def test_eval_cli_rejects_other_models(self):
-        for model in ("gpt-6-sol", "gpt-5.6-luna"):
-            with self.subTest(model=model), patch("sys.stderr"):
+    def test_eval_cli_rejects_other_codex_models_and_unqualified_pi_models(self):
+        for transport in ("exec", "native", "pi"):
+            with self.subTest(transport=transport), patch("sys.stderr"), patch(
+                "sys.argv", ["runner", "--transport", transport, "--model", "other-model", "--dry-run"]
+            ):
                 with self.assertRaises(SystemExit) as caught:
-                    runner.build_parser().parse_args(["--model", model])
+                    runner.main()
                 self.assertEqual(caught.exception.code, 2)
 
 
