@@ -41,7 +41,8 @@ class EvalCorpusTests(unittest.TestCase):
         matrix = runner.validate_reference_matrix(
             cases, references, unscoped, SKILL_DIR / "references"
         )
-        self.assertEqual(len(matrix), 27)
+        self.assertEqual(len(matrix), 30)
+        self.assertEqual(len(cases), 38)
         self.assertEqual(
             matrix["longs-and-jobs.md"],
             [
@@ -58,10 +59,10 @@ class EvalCorpusTests(unittest.TestCase):
             REPO_ROOT / "evals" / "activation-reference-matrix.json"
         )
         runner.validate_reference_matrix(cases, references, unscoped, SKILL_DIR / "references")
-        self.assertEqual(len(cases), 13)
-        self.assertEqual(sum(bool(ids) for ids in references.values()), 7)
-        self.assertEqual(sum(not c.should_trigger for c in cases), 4)
-        self.assertEqual(len(unscoped), 5)
+        self.assertEqual(len(cases), 15)
+        self.assertEqual(sum(bool(ids) for ids in references.values()), 8)
+        self.assertEqual(sum(not c.should_trigger for c in cases), 5)
+        self.assertEqual(len(unscoped), 6)
         self.assertIsNone(next(c.reference for c in cases if c.id == "other-version-api-boundary"))
         for case in cases:
             if case.id != "other-version-api-boundary":

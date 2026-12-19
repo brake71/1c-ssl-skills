@@ -63,6 +63,10 @@
     "multilang.md": [
       "multilang-hook"
     ],
+    "notes-reminders.md": [
+      "notes-subject-integration",
+      "reminder-relative-subject-date"
+    ],
     "perf-monitoring.md": [
       "business-statistics-public-boundary"
     ],
@@ -72,6 +76,10 @@
     "print-reports.md": [
       "print-object-registration",
       "scheduled-report-mailing-setup"
+    ],
+    "program-settings.md": [
+      "program-settings-panel-hook",
+      "custom-list-order-integration"
     ],
     "protection-pd.md": [
       "pd-destruction-date-public-boundary"
@@ -84,6 +92,11 @@
     ],
     "users-access.md": [
       "set-user-access"
+    ],
+    "workplace.md": [
+      "survey-external-respondents",
+      "current-affairs-order-count",
+      "startup-info-html-package"
     ]
   },
   "unscoped_cases": [

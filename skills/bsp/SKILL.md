@@ -1,6 +1,6 @@
 ---
 name: bsp
-description: 'БСП 3.1.11: штатный импорт Excel в табличную часть. Если подключены стандартные подсистемы и нужно показать ошибку у поля при записи с Отказ, обязательно открой этот скил и base-common.md, даже без слова «БСП» в запросе. Проверка методов и сигнатур БСП всегда требует скила; ВызовСервера и стабильность API — fundamentals.md. Для библиотечной записи при обновлении открой update.md. Только свойство элемента формы (заголовок, видимость), чистый BSL или штатная регистрация изменений узла на платформе — отвечай без открытия скила.'
+description: 'БСП 3.1.11: штатный импорт Excel, личные заметки и напоминания. Если подключены стандартные подсистемы и нужно показать ошибку у поля при записи с Отказ, открой этот скил и base-common.md. Проверка методов и сигнатур БСП требует скила; ВызовСервера и стабильность API — fundamentals.md. Для библиотечной записи при обновлении открой update.md. Только свойство элемента формы (заголовок, видимость), чистый BSL, арифметика дат или регистрация изменений узла средствами платформы — без открытия скила.'
 ---
 
 # Использование БСП 3.1.11 в прикладном коде
@@ -89,6 +89,9 @@ python -X utf8 -c "from pathlib import Path; p=Path('ABSOLUTE_SKILL_MD').parent/
 | Users, permissions, RLS, access groups/profiles | `references/users-access.md` |
 | Email, SMS, message templates, discussions/interactions | `references/comms.md` |
 | Business processes and tasks | `references/bp-tasks.md` |
+| Personal notes, reminders at a time or relative to an object date | `references/notes-reminders.md` |
+| Surveys/interviews, current affairs indicators on the start page, HTML information at startup | `references/workplace.md` |
+| Administration settings panels, manual list-item ordering | `references/program-settings.md` |
 | User-session termination, deleting marked objects, security profiles | `references/admin-tools.md` |
 | Infobase backup | `references/backup.md` |
 | Performance assessment, monitoring center, user activity | `references/perf-monitoring.md` |

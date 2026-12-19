@@ -1,9 +1,10 @@
 # Планы по скилу БСП
 
-**Текущая версия:** [v0.19 — первая партия новых подсистем](bsp-v0.19.md) · [релиз на GitHub](https://github.com/brake71/1c-ssl-skills/releases/tag/v0.19).
+**Текущая версия:** [v0.20 — рабочее место пользователя](bsp-v0.20.md) · [релиз на GitHub](https://github.com/brake71/1c-ssl-skills/releases/tag/v0.20).
+**Предыдущая партия:** [v0.19 — данные, поиск и отчёты](bsp-v0.19.md).
 **Цель следующих выпусков:** [базовый охват всех 70 подсистем БСП 3.1.11](bsp-coverage-roadmap.md).
 
-**Предыдущий релиз:** [v0.18](https://github.com/brake71/1c-ssl-skills/releases/tag/v0.18). [План и результаты v0.18](bsp-v0.18.md) сохранены для истории.
+**История релизов:** [v0.18](https://github.com/brake71/1c-ssl-skills/releases/tag/v0.18). [План и результаты v0.18](bsp-v0.18.md) сохранены для истории.
 Опубликованный [v0.16](https://github.com/brake71/1c-ssl-skills/releases/tag/v0.16)
 проверен на GitHub: скачанные ZIP/tar.gz побайтно совпали с Git-сборкой,
 skill fingerprint совпал с полной native sol-матрицей. Исторический
