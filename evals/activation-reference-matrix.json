@@ -15,6 +15,12 @@
     "contact-info.md": [],
     "currencies-banks.md": [],
     "data-exchange.md": [],
+    "data-presentation.md": [
+      "neutral-fio-dative"
+    ],
+    "documents-accounting.md": [
+      "neutral-original-return"
+    ],
     "esign-mcd.md": [],
     "external-components.md": [],
     "file-import.md": [
@@ -25,6 +31,9 @@
     "full-text-search.md": [],
     "fundamentals.md": [
       "neutral-public-api-boundary"
+    ],
+    "internet-download.md": [
+      "neutral-https-storage"
     ],
     "longs-and-jobs.md": [
       "neutral-background-progress"
@@ -56,6 +65,7 @@
     "neutral-form-caption",
     "neutral-platform-csv-split",
     "other-version-api-boundary",
-    "neutral-reminder-time-arithmetic"
+    "neutral-reminder-time-arithmetic",
+    "neutral-platform-binary-storage"
   ]
 }

@@ -1,6 +1,6 @@
 ---
 name: bsp
-description: 'БСП 3.1.11: штатный импорт Excel, личные заметки и напоминания. Если подключены стандартные подсистемы и нужно показать ошибку у поля при записи с Отказ, открой этот скил и base-common.md. Проверка методов и сигнатур БСП требует скила; ВызовСервера и стабильность API — fundamentals.md. Для библиотечной записи при обновлении открой update.md. Только свойство элемента формы (заголовок, видимость), чистый BSL, арифметика дат или регистрация изменений узла средствами платформы — без открытия скила.'
+description: 'БСП 3.1.11: импорт Excel, заметки и напоминания, склонение ФИО, оригиналы документов, файлы по HTTPS. Если подключены стандартные подсистемы и нужно показать ошибку у поля при записи с Отказ, открой этот скил и base-common.md. Проверка методов и сигнатур БСП требует скила; ВызовСервера и стабильность API — fundamentals.md. Для библиотечной записи при обновлении открой update.md. Только свойство элемента формы, чистый BSL, арифметика дат или регистрация изменений узла средствами платформы — без открытия скила.'
 ---
 
 # Использование БСП 3.1.11 в прикладном коде
@@ -98,6 +98,9 @@ python -X utf8 -c "from pathlib import Path; p=Path('ABSOLUTE_SKILL_MD').parent/
 | Personal-data protection/destruction dates, classification labels | `references/protection-pd.md` |
 | Connected commands, external reports/processors | `references/commands-external.md` |
 | Printing, print manager, report variants, data composition (SKD), scheduled report mailing | `references/print-reports.md` |
+| FIO declension, formula editor, organization tax details (INN/KPP) as of a date | `references/data-presentation.md` |
+| Document movements report, accounting checks, tracking originals of primary documents | `references/documents-accounting.md` |
+| Download files from the internet via HTTPS to temporary storage | `references/internet-download.md` |
 | Barcode image generation (Code128 for printing) | `references/barcode.md` |
 | Import Excel into a document tabular section with the standard loader | `references/file-import.md` |
 | Setting up full-text search and index maintenance | `references/full-text-search.md` |

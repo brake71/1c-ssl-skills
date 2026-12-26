@@ -34,6 +34,16 @@
     "data-exchange.md": [
       "exchange-register-changes"
     ],
+    "data-presentation.md": [
+      "declension-fio-dative",
+      "formula-editor-callback",
+      "organization-tax-fields-date"
+    ],
+    "documents-accounting.md": [
+      "report-extra-register",
+      "accounting-record-problem",
+      "original-single-state"
+    ],
     "esign-mcd.md": [
       "mcd-check-public-boundary"
     ],
@@ -54,6 +64,9 @@
     ],
     "fundamentals.md": [
       "fundamentals-module-and-api-boundaries"
+    ],
+    "internet-download.md": [
+      "internet-temporary-download"
     ],
     "longs-and-jobs.md": [
       "long-operation-with-result",
